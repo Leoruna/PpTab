@@ -591,7 +591,10 @@
       <strong>Обрезка части со скриншота</strong>
       <button class="btn btn-red btn-sm" onclick="closeCrop()">✕</button>
     </div>
-    <input type="file" id="shotPicker" accept="image/*" onchange="onPickScreenshot(event)" />
+
+    <input type="file" id="shotPicker" accept="image/*" style="display:none;" onchange="onPickScreenshot(event)" />
+<button class="btn btn-sm btn-blue" style="width:100%;justify-content:center;margin-bottom:6px;" onclick="document.getElementById('shotPicker').click()">📂 Выбрать фото</button>
+
     <div class="canvas-scroll" id="cropScrollBox" style="overflow:hidden;position:relative;height:55vh;background:#0f172a;">
       <div id="cropScaler" style="transform-origin:0 0;display:inline-block;">
         <canvas id="cropCanvas"></canvas>
@@ -1809,6 +1812,7 @@
     'Строка вниз': 'Row',
     'Убрать фото': 'Remove Photo',
     'Скачать PNG': 'Download PNG',
+    'Выбрать фото': 'Choose Photo',
     'Сортировка:': 'Sort:',
     'Копировать': 'Copy',
     'Редкость:': 'Rarity:',
