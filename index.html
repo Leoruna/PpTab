@@ -466,6 +466,7 @@
     }
 
   </style>
+
 </head>
 <body>
 <div class="app-shell">
@@ -568,7 +569,7 @@
       <div class="expand-row">
         <button class="btn btn-sm" onclick="addCol()">➕ Столбец вправо</button>
         <button class="btn btn-sm" onclick="addRow()">➕ Строка вниз</button>
-
+        <button class="btn btn-sm" onclick="addSingleCell()">➕ Ячейка</button>
                 <button class="btn btn-sm" onclick="squareGrid()">⊞ Квадрат</button>
 
         <button class="btn btn-sm" onclick="resetPan()">🎯 Центрировать</button>
@@ -601,14 +602,20 @@
       
       <div style="display:flex;align-items:flex-end;gap:6px;margin-bottom:6px;width:100%;">
   <div style="display:flex;flex-direction:column;gap:2px;">
+
+    <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;width:100%;">
+  <button class="btn btn-sm" id="autoFillCropBtn" style="flex:1;justify-content:center;" onclick="toggleAutoFillCrop()">✨ Автозаполнение: ВКЛ</button>
+  <button class="btn btn-sm btn-blue" style="padding:4px 10px;font-weight:800;" onclick="showAutoFillHelp()">?</button>
+</div>
+
     <span style="font-size:10px;opacity:0.75;padding-left:2px;">Размер квадрата:</span>
-    <div id="sqSizeBtns" style="display:flex;gap:3px;">
-      <button class="f-pill sq-sz" data-s="20" style="padding:3px 6px;" onclick="setSquareSize(20)">20</button>
-      <button class="f-pill sq-sz" data-s="40" style="padding:3px 6px;" onclick="setSquareSize(40)">40</button>
-      <button class="f-pill sq-sz" data-s="60" style="padding:3px 6px;" onclick="setSquareSize(60)">60</button>
-      <button class="f-pill sq-sz" data-s="80" style="padding:3px 6px;" onclick="setSquareSize(80)">80</button>
-      <button class="f-pill sq-sz active" data-s="100" style="padding:3px 6px;" onclick="setSquareSize(100)">100</button>
+
+        <div id="sqSizeBtns" style="display:flex;align-items:center;gap:4px;">
+      <button class="f-pill" style="padding:3px 9px;font-weight:800;" onclick="stepSquareSize(-10)">-</button>
+      <span id="sqSizeVal" style="font-size:12px;font-weight:700;min-width:38px;text-align:center;">50%</span>
+      <button class="f-pill" style="padding:3px 9px;font-weight:800;" onclick="stepSquareSize(10)">+</button>
     </div>
+
   </div>
   <button class="btn btn-sm" id="fixedSquareBtn" style="flex:1;justify-content:center;height:26px;" onclick="toggleFixedSquare()">⬜ Квадрат</button>
 </div>
@@ -664,6 +671,12 @@
       <button class="btn btn-red btn-sm" onclick="document.getElementById('snapshotModal').classList.remove('open')">✕</button>
     </div>
     <div style="overflow:auto;max-height:65vh;background:#0f172a;padding:6px;border-radius:8px;text-align:center;">
+
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
+  <span style="font-size:12px;opacity:0.8;white-space:nowrap;">Ваш ник:</span>
+  <input type="text" id="snapAuthorInput" placeholder="Например: Leorce" style="flex:1;padding:5px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.2);background:rgba(0,0,0,0.25);color:inherit;font-size:12px;" oninput="onSnapAuthorChange(this.value)" />
+</div>
+
       <img id="snapshotResultImg" style="max-width:100%;height:auto;border-radius:6px;" alt="Таблица" />
     </div>
     <div style="display:flex;gap:6px;">
@@ -1040,6 +1053,23 @@
     persist(); renderGrid();
   }
 
+  function addSingleCell() {
+    const tbl = getActiveTable();
+    if (!tbl) return;
+    const targetTab = (activeTab === 'Все') ? 'Уши' : activeTab;
+    tbl.tabs[targetTab].items.push({
+      name: '', img: '', qty: 1,
+      sp: { cat: spFilter === 'cat', dog: spFilter === 'dog', hamster: spFilter === 'hamster' },
+      rarity: (rarFilter !== 'all') ? rarFilter : 'common',
+      price: '',
+      currency: (currFilter !== 'all') ? currFilter : 'coin',
+      wishlist: (wishFilter === 'only')
+    });
+    persist();
+    renderGrid();
+    updateTotals();
+  }
+
     function squareGrid() {
     const targetName = (activeTab === 'Все') ? 'Уши' : activeTab;
     const t = getActiveTable().tabs[targetName];
@@ -1188,13 +1218,47 @@
     if (e.touches.length === 0) dragging = false;
   });
 
-  function saveCrop() {
-    if (!rawImg || !selRect || selRect.w < 4 || selRect.h < 4) { alert('Выделите рамкой область с частью.'); return; }
-    const out = document.createElement('canvas'); out.width = Math.round(selRect.w); out.height = Math.round(selRect.h);
-    out.getContext('2d').drawImage(rawImg, selRect.x, selRect.y, selRect.w, selRect.h, 0, 0, out.width, out.height);
-        getTItems(cropTargetTab)[cropTargetIdx].img = out.toDataURL('image/png');
+        async function saveCrop() {
+    if (!rawImg || !selRect || selRect.w < 4 || selRect.h < 4) {
+      alert(appLang === 'en' ? 'Select an area with the item.' : 'Выделите рамкой область с частью.');
+      return;
+    }
+    const targetItem = getTItems(cropTargetTab)[cropTargetIdx];
+
+    let cropX = selRect.x, cropY = selRect.y, cropW = selRect.w, cropH = selRect.h;
+
+    if (typeof isAutoFillCrop !== 'undefined' && isAutoFillCrop && typeof analyzeCropFull === 'function') {
+      try {
+        const meta = await analyzeCropFull(canvas, selRect);
+        if (meta.rarity) targetItem.rarity = meta.rarity;
+        if (meta.sp && (meta.sp.cat || meta.sp.dog || meta.sp.hamster)) {
+          targetItem.sp = meta.sp;
+        }
+        if (meta.name && !targetItem.name) {
+          targetItem.name = meta.name;
+        }
+                if (meta.qty) {
+          targetItem.qty = meta.qty;
+        }
+        // Срезаем только узкие полоски с текстом сверху (16%) и снизу (15%), сохраняя всю ширину детали
+        const trimTop = Math.round(selRect.h * 0.16);
+        const trimBottom = Math.round(selRect.h * 0.15);
+        if (selRect.h - trimTop - trimBottom > 12) {
+          cropY = selRect.y + trimTop;
+          cropH = selRect.h - trimTop - trimBottom;
+        }
+      } catch (e) {}
+    }
+
+    const out = document.createElement('canvas');
+    out.width = Math.round(cropW);
+    out.height = Math.round(cropH);
+    out.getContext('2d').drawImage(rawImg, cropX, cropY, cropW, cropH, 0, 0, out.width, out.height);
+    targetItem.img = out.toDataURL('image/png');
+
     persist(); renderGrid(); closeCrop();
   }
+
 
     function resetCropCanvas() {
     rawImg = null;
@@ -1417,6 +1481,16 @@
     g.font = 'bold 16px sans-serif';
         g.fillText(`${tbl.name} — ${translateString(activeTab)} (${list.length})`, pad, pad + 22);
 
+            const authorNick = (localStorage.getItem('pp_snap_nick') || '').trim();
+    if (authorNick) {
+      g.save();
+      g.font = '600 13px sans-serif';
+      g.fillStyle = 'rgba(255,255,255,0.75)';
+      g.textAlign = 'right';
+      g.fillText(authorNick, c.width - pad, pad + 21);
+      g.restore();
+    }
+
     const bgColors = { common: '#b9cbd6', lux: '#9333ea', fish: '#1f8a7d', duo: '#facc15' };
     const txtColors = { common: '#1e293b', lux: '#ffffff', fish: '#ffffff', duo: '#1e293b' };
 
@@ -1605,13 +1679,21 @@
     if (btn) btn.textContent = hidden ? '▶' : '◀';
   }
 
-      let isFixedSquare = false, sqScalePct = 100, movingSquare = false, moveOffX = 0, moveOffY = 0;
+        let isFixedSquare = false;
+  let sqScalePct = Number(localStorage.getItem('pp_sq_size')) || 50;
+  let movingSquare = false, moveOffX = 0, moveOffY = 0;
+
+  function updateSquareSizeUI() {
+    const lbl = document.getElementById('sqSizeVal');
+    if (lbl) lbl.textContent = sqScalePct + '%';
+  }
 
   function applyFixedSquareBox(keepCenter) {
     if (typeof rawImg === 'undefined' || !rawImg) return;
     const c = document.getElementById('cropCanvas');
-    const baseSide = Math.min(c.width, c.height) * 0.45;
-    const side = Math.max(16, Math.round(baseSide * (sqScalePct / 100)));
+    // Коэффициент 0.54 подобран так, чтобы 50% соответствовало физическому размеру старого значения 60
+    const baseSide = Math.min(c.width, c.height) * 0.54;
+    const side = Math.max(14, Math.round(baseSide * (sqScalePct / 100)));
     let cx = c.width / 2, cy = c.height / 2;
     if (keepCenter && selRect && selRect.w > 0) {
       cx = selRect.x + selRect.w / 2;
@@ -1623,9 +1705,10 @@
     if (typeof redrawCrop === 'function') redrawCrop();
   }
 
-  function setSquareSize(pct) {
-    sqScalePct = pct;
-    document.querySelectorAll('.sq-sz').forEach(b => b.classList.toggle('active', Number(b.dataset.s) === pct));
+  function stepSquareSize(delta) {
+    sqScalePct = Math.max(10, Math.min(100, sqScalePct + delta));
+    localStorage.setItem('pp_sq_size', sqScalePct);
+    updateSquareSizeUI();
     if (!isFixedSquare) {
       toggleFixedSquare();
     } else {
@@ -1639,10 +1722,12 @@
     if (btn) {
       btn.classList.toggle('btn-red', isFixedSquare);
       btn.textContent = isFixedSquare ? '🟥 Выкл квадрат' : '⬜ Квадрат';
+      if (typeof applyAppLang === 'function') applyAppLang();
     }
     if (isFixedSquare) applyFixedSquareBox(false);
   }
 
+  window.addEventListener('DOMContentLoaded', updateSquareSizeUI);
 
   (function() {
     const c = document.getElementById('cropCanvas');
@@ -1684,94 +1769,102 @@
 
       let appLang = localStorage.getItem('pp_lang') || 'ru';
 
-  const DICT_EN = {
-        'Обрезка части со скриншота': 'Crop Part from Screenshot',
-    'Удалить фото': 'Remove Photo',
-    'Пока нет ни одной таблицы.': 'No tables yet.', 'Нажмите': 'Tap',
-    'выше или загрузите файл через': 'above or load a file via',
+    const DICT_EN = {
+    'Обрезка части со скриншота': 'Crop Part from Screenshot',
     'Изображение текущей таблицы': 'Current Table Snapshot',
+    'выше или загрузите файл через': 'above or load a file via',
+    'Перенос в другую таблицу': 'Send to another table',
+    'Пока нет ни одной таблицы.': 'No tables yet.',
     'Вырезать со скриншота': 'Crop from screenshot',
+    'Автозаполнение: ВЫКЛ': 'Auto-fill: OFF',
+    'Автозаполнение: ВКЛ': 'Auto-fill: ON',
     'Создатель: Leorce': 'Creator: Leorce',
-    'Выкл квадрат': 'Off Square',
+    'В другую таблицу': 'Send to Table',
     'Размер квадрата:': 'Square size:',
     'Создать таблицу': 'Create Table',
-    'Новая таблица': 'New Table',
-    'Мои таблицы': 'My Tables',
-    'С вишлистом': 'With Wishlist',
+    'Тема оформления': 'Theme',
+    'Столбец вправо': 'Column',
+    'Настройка темы': 'Theme Settings',
     'Только вишлист': 'Wishlist Only',
-    'Столбец вправо': 'Add Column',
-    'Строка вниз': 'Add Row',
+    'Валюта: Монеты': 'Currency: Coins',
+    'Сохранить всех': 'Save All',
+    'Сохранить все': 'Save All',
+    'Новая таблица': 'New Table',
+    'Точно удалить?': 'Confirm delete?',
+    'Валюта: Гемы': 'Currency: Gems',
+    'Переместить': 'Move',
     'Скрин таблицы': 'Snapshot',
+    'Выкл квадрат': 'Off Square',
+    'Удалить фото': 'Remove Photo',
     'Только части': 'Parts Only',
     'Центрировать': 'Center',
     'Подтвердить': 'Confirm',
     'Переименовать': 'Rename',
     'Экспорт всех': 'Export All',
     'Экспорт всё': 'Export All',
-    'Сохранить всех': 'Save All',
-    'Сохранить все': 'Save All',
-    'Убрать фото': 'Remove Photo',
-    'Тема оформления': 'Theme',
     'Фон страницы': 'Page Background',
-    'Фон окна': 'App Background',
+    'С вишлистом': 'With Wishlist',
+    'Валюта: Все': 'Currency: All',
+    'Мои таблицы': 'My Tables',
+    'Строка вниз': 'Row',
+    'Убрать фото': 'Remove Photo',
+    'Скачать PNG': 'Download PNG',
     'Сортировка:': 'Sort:',
+    'Копировать': 'Copy',
     'Редкость:': 'Rarity:',
     'Вишлист:': 'Wishlist:',
-    'Масштаб:': 'Zoom:',
-    'Скачать PNG': 'Download PNG',
     'Применить': 'Apply',
-    'Сбросить': 'Reset',
     'Сохранить': 'Save',
-    'Точно удалить?': 'Confirm delete?',
+    'Ваш ник:': 'Your nick:',
+    'Фон окна': 'App Background',
+    'Масштаб:': 'Zoom:',
+    'Карточки': 'Cards',
+    'Сбросить': 'Reset',
     'Удалить': 'Delete',
     'Открыть': 'Open',
     'Закрыть': 'Close',
     'Экспорт': 'Export',
-    'Импорт': 'Import',
-    'Отмена': 'Cancel',
     'Квадрат': 'Square Grid',
     'Обычная': 'Default',
     'Обычные': 'Common',
     'Рыбалка': 'Fishing',
-    'Кошки': 'Cats',
-    'Собаки': 'Dogs',
     'Хомяки': 'Hamsters',
+    'Нажмите': 'Tap',
+    'Импорт': 'Import',
+    'Отмена': 'Cancel',
+    'Собаки': 'Dogs',
     'Голова': 'Head',
+    'Панели': 'Panels',
+    'Кнопки': 'Buttons',
+    'Ячейка': 'Cell',
+    'Всего:': 'Total:',
+    'Кошки': 'Cats',
     'Глаза': 'Eyes',
     'Хвост': 'Tail',
+    'Всего': 'Total',
+    'Сброс': 'Reset',
+    'Цена ↓': 'Price ↓',
+    'Цена ↑': 'Price ↑',
+    'Кол-во ↓': 'Qty ↓',
+    'Кол-во ↑': 'Qty ↑',
+    'Кол-во': 'Qty',
     'Люкс': 'Lux',
     'Тема': 'Theme',
     'Меню': 'Menu',
     'Вид:': 'Species:',
     'Тип ↓': 'Type ↓',
     'Тип ↑': 'Type ↑',
+    'Цена': 'Price',
+    'Тело': 'Body',
+    'Назад': 'Back',
     'Тип': 'Type',
-    'Кол-во ↓': 'Qty ↓',
-    'Кол-во ↑': 'Qty ↑',
-    'Кол-во': 'Qty',
     'А–Я': 'A–Z',
     'Я–А': 'Z–A',
     'Уши': 'Ears',
     'Рот': 'Mouth',
-    'Тело': 'Body',
     'Рыб': 'Fish',
     'Дуо': 'Dyo',
     'Без': 'Without',
-    'Назад': 'Back',
-    'Панели': 'Panels',
-    'Карточки': 'Cards',
-    'Всего:': 'Total:',
-    'Всего': 'Total',
-    'Валюта: Все': 'Currency: All',
-    'Валюта: Гемы': 'Currency: Gems',
-    'Валюта: Монеты': 'Currency: Coins',
-    'В другую таблицу': 'Send to Table',
-    'Цена ↓': 'Price ↓',
-    'Цена ↑': 'Price ↑',
-    'Цена': 'Price',
-    'Настройка темы': 'Theme Settings',
-    'Кнопки': 'Buttons',
-    'Сброс': 'Reset',
     'Фон': 'Background'
   };
 
@@ -1826,6 +1919,11 @@
         if (inp.placeholder.includes('Search')) inp.placeholder = 'Поиск части по всей таблице...';
         if (inp.placeholder === 'Name...') inp.placeholder = 'Название...';
         if (inp.placeholder === 'Table name...') inp.placeholder = 'Название таблицы...';
+              if (appLang === 'en') {
+        if (inp.placeholder === 'Например: Leorce') inp.placeholder = 'e.g. Leorce';
+      } else {
+        if (inp.placeholder === 'e.g. Leorce') inp.placeholder = 'Например: Leorce';
+      }
       }
     });
   }
@@ -2033,6 +2131,184 @@
       : (isMove ? `Карточка перемещена в «${dstTbl.name}»!` : `Карточка скопирована в «${dstTbl.name}»!`));
   }
 
+  function onSnapAuthorChange(val) {
+    localStorage.setItem('pp_snap_nick', val);
+    if (typeof generateTableImage === 'function') generateTableImage();
+  }
+  window.addEventListener('DOMContentLoaded', () => {
+    const inp = document.getElementById('snapAuthorInput');
+    if (inp) inp.value = localStorage.getItem('pp_snap_nick') || '';
+  });
+
+  let isAutoFillCrop = localStorage.getItem('pp_autofill_crop') !== '0';
+
+  function updateAutoFillBtnUI() {
+    const btn = document.getElementById('autoFillCropBtn');
+    if (!btn) return;
+    btn.classList.toggle('btn-green', isAutoFillCrop);
+    if (appLang === 'en') {
+      btn.textContent = isAutoFillCrop ? '✨ Auto-fill: ON' : '✨ Auto-fill: OFF';
+    } else {
+      btn.textContent = isAutoFillCrop ? '✨ Автозаполнение: ВКЛ' : '✨ Автозаполнение: ВЫКЛ';
+    }
+  }
+
+  function toggleAutoFillCrop() {
+    isAutoFillCrop = !isAutoFillCrop;
+    localStorage.setItem('pp_autofill_crop', isAutoFillCrop ? '1' : '0');
+    updateAutoFillBtnUI();
+  }
+
+      function showAutoFillHelp() {
+    alert(appLang === 'en'
+      ? 'How Auto-fill works:\n\nSelect the ENTIRE item card with the Square crop box (from the top gray title bar down to the bottom x1 bar, excluding the colored species ovals above).\n\nThe app will automatically:\n• Trim the top and bottom text bars to keep a clean item sprite;\n• Fill in the Part Name from the top bar;\n• Set Rarity (Lux / Fish / Dyo / Common) from the background color;\n• Detect Species (Cat / Dog / Hamster) from the ovals right above the card;\n• Fill in the Quantity (x1, x3, x12...) from the bottom bar.\n\nNote: Bright sprites or pixel fonts may occasionally cause inaccuracies — please double-check the result!'
+      : 'Как работает Автозаполнение:\n\nВыделите ровным квадратом ВСЮ карточку целиком (от верхней серой полоски с названием до нижней плашки x1, но без цветных овалов видов сверху).\n\nПрограмма сама:\n• Срежет верхнюю и нижнюю полоски с текстом, оставив чистый спрайт;\n• Подставит название детали из верхней плашки;\n• Определит редкость (Люкс / Рыб / Дуо / Обычные) по фону;\n• Отметит виды (Кот / Собака / Хомяк) по овалам над карточкой;\n• Подставит количество (x1, x3, x12...) из нижней плашки.\n\nВажно: яркие детали или пиксельный шрифт иногда могут давать погрешность — обязательно перепроверяйте результат!');
+  }
+
+
+    async function analyzeCropFull(cropCanvasEl, rect) {
+    const ctx = cropCanvasEl.getContext('2d');
+    const res = { rarity: 'common', sp: { cat: false, dog: false, hamster: false }, name: '', qty: null };
+    if (!rect || rect.w < 16 || rect.h < 16) return res;
+
+    // 1. Точное определение редкости по боковым полосам внутри центральной зоны (y: 25%..72%)
+    // Отступаем 8% от краёв, чтобы не задеть жёлтую рамку выделения в игре
+    const samplePts = [];
+    const leftX = Math.round(rect.x + rect.w * 0.08);
+    const rightX = Math.round(rect.x + rect.w * 0.92);
+    for (let p = 0.26; p <= 0.72; p += 0.11) {
+      const py = Math.round(rect.y + rect.h * p);
+      samplePts.push([leftX, py], [rightX, py]);
+    }
+
+    let lux = 0, fish = 0, duo = 0;
+    samplePts.forEach(([px, py]) => {
+      const d = ctx.getImageData(px, py, 1, 1).data;
+      const r = d[0], g = d[1], b = d[2];
+      // Фиолетовый (Люкс: ~145, 75, 225)
+      if (r > 115 && b > 155 && g < r - 30 && g < b - 40) lux++;
+      // Жёлтый / золотой (Дуо: ~245, 205, 30)
+      else if (r > 190 && g > 155 && b < 95) duo++;
+      // Бирюзовый (Рыбалка: ~30, 145, 140)
+      else if (g > 115 && b > 110 && r < 80 && Math.abs(g - b) < 45) fish++;
+    });
+
+    if (lux >= 3) res.rarity = 'lux';
+    else if (duo >= 3) res.rarity = 'duo';
+    else if (fish >= 3) res.rarity = 'fish';
+    else res.rarity = 'common';
+
+        // 2. Точное определение видов по овалам НАД верхней границей квадрата (y: -22%..+2%, x: 25%..88%)
+    const scanYStart = Math.max(0, Math.round(rect.y - rect.h * 0.22));
+    const scanYEnd = Math.min(cropCanvasEl.height, Math.round(rect.y + rect.h * 0.02));
+    const scanXStart = Math.round(rect.x + rect.w * 0.25);
+    const scanXEnd = Math.round(rect.x + rect.w * 0.88);
+
+    if (scanYEnd > scanYStart + 2 && scanXEnd > scanXStart + 6) {
+      const imgData = ctx.getImageData(scanXStart, scanYStart, scanXEnd - scanXStart, scanYEnd - scanYStart).data;
+      let dogPx = 0, catPx = 0, hamPx = 0;
+      for (let i = 0; i < imgData.length; i += 4) {
+        const r = imgData[i], g = imgData[i + 1], b = imgData[i + 2];
+        // Голубой бейдж с косточкой = Собака (dog)
+        if (b > 175 && g > 130 && r < 155 && (b - r) > 55) dogPx++;
+        // Оранжевый бейдж с рыбкой = Кот (cat)
+        else if (r > 185 && g > 75 && g < 165 && b < 105 && (r - b) > 95) catPx++;
+        // Сиренево-розовый бейдж = Хомяк (hamster)
+        else if (r > 145 && b > 175 && g < r - 10 && g < b - 25) hamPx++;
+      }
+      const minPx = Math.max(4, Math.round((scanXEnd - scanXStart) * (scanYEnd - scanYStart) * 0.015));
+      if (catPx >= minPx) res.sp.cat = true;
+      if (dogPx >= minPx) res.sp.dog = true;
+      if (hamPx >= minPx) res.sp.hamster = true;
+    }
+
+    // 3. Распознавание названия из верхней плашки ВНУТРИ квадрата (y: 1%..19%, x: 28%..95% — правее аватарки!)
+    if (typeof Tesseract !== 'undefined') {
+      try {
+        const txtYStart = Math.round(rect.y + rect.h * 0.01);
+        const txtYEnd = Math.round(rect.y + rect.h * 0.19);
+        const txtXStart = Math.round(rect.x + rect.w * 0.28);
+        const txtXEnd = Math.round(rect.x + rect.w * 0.95);
+        const tw = txtXEnd - txtXStart, th = txtYEnd - txtYStart;
+
+        if (tw > 15 && th > 8) {
+          const ocrCanvas = document.createElement('canvas');
+          ocrCanvas.width = tw * 3;
+          ocrCanvas.height = th * 3;
+          const octx = ocrCanvas.getContext('2d');
+          octx.imageSmoothingEnabled = false;
+          octx.drawImage(cropCanvasEl, txtXStart, txtYStart, tw, th, 0, 0, ocrCanvas.width, ocrCanvas.height);
+
+          const oData = octx.getImageData(0, 0, ocrCanvas.width, ocrCanvas.height);
+          const px = oData.data;
+          for (let i = 0; i < px.length; i += 4) {
+            const isWhite = px[i] > 215 && px[i + 1] > 215 && px[i + 2] > 215;
+            const val = isWhite ? 0 : 255;
+            px[i] = val; px[i + 1] = val; px[i + 2] = val;
+          }
+          octx.putImageData(oData, 0, 0);
+
+          const ocrRes = await Tesseract.recognize(ocrCanvas, 'eng', {
+            workerPath: './worker.min.js',
+            langPath: './',
+            corePath: './tesseract-core.wasm.js'
+          });
+          const cleanText = (ocrRes.data.text || '')
+            .replace(/[^a-zA-Z0-9\s\-!']/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (cleanText.length >= 2) res.name = cleanText;
+        }
+      } catch (e) {}
+    }
+
+        // 4. Распознавание количества (x1, x3, x12...) из нижней плашки квадрата (y: 82%..99%)
+    if (typeof Tesseract !== 'undefined') {
+      try {
+        const qtyYStart = Math.round(rect.y + rect.h * 0.82);
+        const qtyYEnd = Math.round(rect.y + rect.h * 0.99);
+        const qtyXStart = Math.round(rect.x + rect.w * 0.25);
+        const qtyXEnd = Math.round(rect.x + rect.w * 0.75);
+        const qw = qtyXEnd - qtyXStart, qh = qtyYEnd - qtyYStart;
+
+        if (qw > 10 && qh > 6) {
+          const qCanvas = document.createElement('canvas');
+          qCanvas.width = qw * 3;
+          qCanvas.height = qh * 3;
+          const qctx = qCanvas.getContext('2d');
+          qctx.imageSmoothingEnabled = false;
+          qctx.drawImage(cropCanvasEl, qtyXStart, qtyYStart, qw, qh, 0, 0, qCanvas.width, qCanvas.height);
+
+          const qData = qctx.getImageData(0, 0, qCanvas.width, qCanvas.height);
+          const px = qData.data;
+          for (let i = 0; i < px.length; i += 4) {
+            const isWhite = px[i] > 215 && px[i + 1] > 215 && px[i + 2] > 215;
+            const val = isWhite ? 0 : 255;
+            px[i] = val; px[i + 1] = val; px[i + 2] = val;
+          }
+          qctx.putImageData(qData, 0, 0);
+
+          const qRes = await Tesseract.recognize(qCanvas, 'eng', {
+            workerPath: './worker.min.js',
+            langPath: './',
+            corePath: './tesseract-core.wasm.js'
+          });
+          const match = (qRes.data.text || '').match(/[xXхХ]?\s*(\d+)/);
+          if (match && match[1]) {
+            const parsedQty = parseInt(match[1], 10);
+            if (!isNaN(parsedQty) && parsedQty > 0 && parsedQty < 10000) {
+              res.qty = parsedQty;
+            }
+          }
+        }
+      } catch (e) {}
+    }
+
+    return res;
+  }
+
+  window.addEventListener('DOMContentLoaded', updateAutoFillBtnUI);
+
 </script>
 
     <div id="firstLangModal" style="display:none;position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.95);align-items:center;justify-content:center;padding:16px;">
@@ -2055,6 +2331,8 @@
       <div id="moveCardList" style="display:flex;flex-direction:column;gap:8px;max-height:55vh;overflow-y:auto;"></div>
     </div>
   </div>
+
+  <script defer src="tesseract.min.js"></script>
 
 </body>
 </html>
